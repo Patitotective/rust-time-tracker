@@ -1,4 +1,4 @@
-use std::{collections::HashMap, error::Error, fmt, io};
+use std::{collections::HashMap, error::Error, io};
 
 use config::{Config, ConfigError, Environment, File};
 use crossterm::terminal;
@@ -6,13 +6,14 @@ use ratatui::{
     Terminal,
     backend::{Backend, CrosstermBackend},
     crossterm::{
-        event::{self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEventKind},
+        event::{
+            self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEvent, KeyEventKind,
+        },
         execute,
         terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
     },
 };
 use serde::Deserialize;
-use serde::de::{self, Deserializer, Visitor};
 
 mod app;
 mod ui;
@@ -22,56 +23,22 @@ use crate::{
 };
 
 #[derive(Eq, Hash, PartialEq, Debug, Deserialize)]
-enum Key {
-    a,
-    b,
-    c,
-}
+pub struct KeyBind(KeyEvent);
 
-#[derive(Debug, Deserialize)]
-enum Action {
+#[derive(Debug, Hash, Eq, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Action {
+    Up,
+    Down,
+    GoBack,
+    Enter,
     New,
     Delete,
 }
 
-#[derive(Debug, Hash, Eq, PartialEq)]
-pub struct Keys(Vec<Key>);
-
-pub struct KeysVisitor;
-
-impl<'de> Visitor<'de> for KeysVisitor {
-    // The type that our Visitor is going to produce.
-    type Value = Keys;
-
-    // Format a message stating what data this Visitor expects to receive.
-    fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
-        formatter.write_str("a very special string")
-    }
-
-    // Deserialize MyMap from an abstract "map" provided by the
-    // Deserializer. The MapAccess input is a callback provided by
-    // the Deserializer to let us see each entry in the map.
-    fn visit_string<E>(self, v: String) -> Result<Keys, E>
-    where
-        E: de::Error,
-    {
-        println!("-> {}", v);
-        Ok(Keys(Vec::<Key>::new()))
-    }
-}
-
-impl<'de> Deserialize<'de> for Keys {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        deserializer.deserialize_string(KeysVisitor {})
-    }
-}
-
 #[derive(Deserialize, Debug)]
 pub struct Settings {
-    pub keymap: HashMap<Keys, Action>,
+    pub keymap: HashMap<Action, Vec<String>>,
 }
 
 fn load_settings() -> Result<Settings, ConfigError> {
@@ -140,19 +107,20 @@ where
                         app.currently_editing = Some(CurrentlyEditing::Key);
                     }
                     KeyCode::Char('q') => {
-                        app.current_screen = CurrentScreen::Exiting;
-                    }
-                    _ => {}
-                },
-                CurrentScreen::Exiting => match key.code {
-                    KeyCode::Char('y') => {
+                        // app.current_screen = CurrentScreen::Exiting;
                         return Ok(true);
                     }
-                    KeyCode::Char('n') | KeyCode::Char('q') => {
-                        return Ok(false);
-                    }
                     _ => {}
                 },
+                // CurrentScreen::Exiting => match key.code {
+                //     KeyCode::Char('y') => {
+                //         return Ok(true);
+                //     }
+                //     KeyCode::Char('n') | KeyCode::Char('q') => {
+                //         return Ok(false);
+                //     }
+                //     _ => {}
+                // },
                 CurrentScreen::Editing if key.kind == KeyEventKind::Press => match key.code {
                     KeyCode::Enter => {
                         if let Some(editing) = &app.currently_editing {

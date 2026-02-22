@@ -1,2 +1,7 @@
 [keymap]
-"a" = "New"
+up = ["k"]
+down = ["j"]
+go_back = ["h"]
+enter = ["l"]
+new = ["o"]
+delete = ["dd"]
