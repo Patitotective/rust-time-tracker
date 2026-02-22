@@ -1,4 +1,4 @@
-use std::{collections::HashMap, error::Error, io};
+use std::{collections::HashMap, error::Error, fmt, io};
 
 use config::{Config, ConfigError, Environment, File};
 use crossterm::terminal;
@@ -8,12 +8,14 @@ use ratatui::{
     crossterm::{
         event::{
             self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEvent, KeyEventKind,
+            KeyModifiers,
         },
         execute,
         terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
     },
 };
 use serde::Deserialize;
+use serde::de::{self, Deserializer, SeqAccess, Visitor};
 
 mod app;
 mod ui;
@@ -22,8 +24,49 @@ use crate::{
     ui::ui,
 };
 
-#[derive(Eq, Hash, PartialEq, Debug, Deserialize)]
-pub struct KeyBind(KeyEvent);
+#[derive(Eq, Hash, PartialEq, Debug)]
+pub struct KeyBind(Vec<KeyEvent>);
+
+pub struct KeyBindVisitor;
+
+impl<'de> Visitor<'de> for KeyBindVisitor {
+    // The type that our Visitor is going to produce.
+    type Value = KeyBind;
+
+    // Format a message stating what data this Visitor expects to receive.
+    fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        formatter.write_str("a keybind")
+    }
+
+    fn visit_string<E>(self, v: String) -> Result<KeyBind, E>
+    where
+        E: de::Error,
+    {
+        let mut keybind = Vec::<KeyEvent>::new();
+        let inside_mod = false;
+        for c in v.chars() {
+            if inside_mod {
+                continue;
+            } else {
+                keybind.push(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+            }
+        }
+        Ok(KeyBind(keybind))
+        // Ok(KeyBind(vec![KeyEvent::new(
+        //     KeyCode::Char('a'),
+        //     KeyModifiers::NONE,
+        // )]))
+    }
+}
+
+impl<'de> Deserialize<'de> for KeyBind {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        deserializer.deserialize_string(KeyBindVisitor {})
+    }
+}
 
 #[derive(Debug, Hash, Eq, PartialEq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -36,26 +79,37 @@ pub enum Action {
     Delete,
 }
 
+#[derive(Debug)]
+pub enum KeyOrAction {
+    Key(Box<KeyOrAction>),
+    Action(Action),
+}
+
 #[derive(Deserialize, Debug)]
 pub struct Settings {
-    pub keymap: HashMap<Action, Vec<String>>,
+    #[serde(rename = "keymap")]
+    keymap_raw: HashMap<Action, Vec<KeyBind>>,
+    #[serde(skip)]
+    keymap: HashMap<KeyEvent, KeyOrAction>,
 }
 
 fn load_settings() -> Result<Settings, ConfigError> {
-    let settings = Config::builder()
+    let settings: Settings = Config::builder()
         .add_source(File::with_name("config"))
         .add_source(Environment::with_prefix("APP").separator("__")) // TODO: change APP
-        .build()?;
-    settings.try_deserialize()
+        .build()?
+        .try_deserialize()?;
+
+    for (action, keybinds) in settings.keymap_raw.iter() {
+        // TODO: fill keymap: HashMap<KeyEvent, KeyOrAction>,
+        println!("{:?} = {:?}", action, keybinds)
+    }
+    Ok(settings)
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
     let settings = load_settings()?;
-    //     .unwrap_or_else(|err| {
-    //     eprintln!("Configuration error: {}", err);
-    //     std::processs:exit(1);
-    // });
-    println!("{:?}", settings);
+
     // setup terminal
     enable_raw_mode()?;
     let mut stderr = io::stderr(); // To output errors through stderr, and output through stdout
@@ -100,6 +154,7 @@ where
                 // Skip events that are not KeyEventKind::Press
                 continue;
             }
+            println!("pressed {:?}", key);
             match app.current_screen {
                 CurrentScreen::Main => match key.code {
                     KeyCode::Char('e') => {
